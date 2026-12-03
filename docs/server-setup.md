@@ -172,3 +172,31 @@ http://127.0.0.1:5000/; конечный слеш снимает префикс 
 Установите конфигурацию в /etc/nginx/sites-available/devops-site и выполните
 `sudo nginx -t && sudo systemctl reload nginx`. Статика остаётся в /var/www/devops-site.
 Проверка: /app/health возвращает ok, /app/ — счётчик, / — статический сайт.
+
+## 10. Ansible
+
+Проект: ansible/. Управляющий узел — Mac, управляемый — Ubuntu Server 24.04 ARM64 devops-vm, Host-only 192.168.56.3:22.
+
+Перед откатом сохранён снимок 08-before-practice11, затем восстановлен 01-clean-install. После разрешения Codex доступа к локальной сети Host-only SSH работает.
+
+Bootstrap inventory использует student по заранее установленному ключу (вариант без sshpass), sudo-пароль передаётся только локально и не публикуется. Prod использует devops по ключу и NOPASSWD. Ключи находятся вне Git-репозитория в work/guest; относительные пути inventory относятся к текущей учебной рабочей папке. На другом Mac следует подставить собственные пути к ключам и verified known_hosts.
+
+Роли: base — Ubuntu, официальный Docker и requests; ssh — devops, authorized_keys, sudo, hardening, UFW; nginx — reverse proxy и validate/reload handlers; app — pull по SHA, контейнер, /health. Для ARM64 assertion использует aarch64, Docker repository architecture arm64.
+
+Образ: ghcr.io/khartsii/devops-ci-app:bcfc37af287bd3e46fdb58bfa3e7c0d30458cb2a. Контейнер devops-ci-app, 127.0.0.1:5000:5000. Nginx принимает HTTP 80; /health должен вернуть 200 и status=ok.
+
+Запуск из ansible/:
+
+```sh
+export DEVOPS_PUBLIC_KEY_FILE=/absolute/path/to/devops_vm.pub
+ansible-galaxy collection install -r requirements.yml
+ansible-playbook -i inventory/bootstrap.ini site.yml --ask-become-pass
+ansible-playbook site.yml
+ansible-playbook verify.yml
+```
+
+force_handlers=True сохраняет уведомлённые перезапуски при поздней ошибке. Проверка нового SSH host key выполняется по доверенному каналу; StrictHostKeyChecking не отключается.
+
+Для КР №3 облачный GitHub runner не видит Host-only сеть Mac. Нужен защищённый туннель, облачная VM либо защищённый self-hosted runner; запуск недоверенных PR на личном компьютере недопустим.
+
+Фактическая особенность выполнения №11: прямой docker pull на VM несколько раз обрывался с unexpected EOF. Тот же ARM64-образ выбранного SHA скачан из GHCR на Mac, SHA-256 каждого blob проверен, OCI-архив передан по SSH и загружен docker load. Образ не пересобирался. Затем app-role применила контейнер и health-check. Первоначальный bootstrap от student завершился сетевой ошибкой в app, но force_handlers выполнил SSH/Nginx handlers; продолжение выполнено через prod по ключу. Это отклонение от обычного пути загрузки, а не успешный прямой pull на VM.

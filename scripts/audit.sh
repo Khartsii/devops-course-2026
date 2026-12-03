@@ -38,5 +38,39 @@ fi
 
 echo '[3] Учётные записи'
 awk -F: '$3>=1000 && $3<65534 {printf "    %s (uid=%s)\n",$1,$3}' /etc/passwd
+echo '[4] Веб-сервер'
+check 'Nginx запущен' active "$(systemctl is-active nginx)"
+nginx_config=error
+if sudo nginx -t; then nginx_config=ok; fi
+check 'Синтаксис Nginx' ok "$nginx_config"
+cert_state=error
+if openssl x509 -in /etc/ssl/certs/devops.crt -noout -checkend "${AUDIT_CERT_MIN_SECONDS:-2592000}"; then
+    cert_state=ok
+fi
+check 'Срок сертификата' ok "$cert_state"
+if writable=$(find /var/www/devops-site -perm -0002 -print) &&
+    key_mode=$(sudo stat -c '%a' /etc/ssl/private/devops.key) &&
+    [[ -z "$writable" && "$key_mode" == 600 ]]; then
+    check 'Права ресурса и ключа' ok ok
+else
+    check 'Права ресурса и ключа' ok error
+fi
+
+echo '[5] Контейнеризация'
+check 'Docker запущен' active "$(systemctl is-active docker)"
+health=$(docker inspect -f '{{.State.Health.Status}}' app-db-1) || health=error
+check 'PostgreSQL успешно проходит healthcheck' healthy "$health"
+binding=error
+if listeners=$(ss -H -tln) && awk '
+    $4 ~ /:(5000|5432)$/ && $4 !~ /^127[.]0[.]0[.]1:/ {bad=1}
+    $4 == "127.0.0.1:5000" {app=1}
+    END {exit (bad || !app)}
+' <<< "$listeners"; then
+    binding=ok
+fi
+check 'Привязка портов приложения и СУБД' ok "$binding"
+env_mode=$(stat -c '%a' /home/devops/app/.env) || env_mode=error
+check 'Права файла окружения' 600 "$env_mode"
+
 echo "Пройдено: $PASS, не пройдено: $FAIL"
 [[ $FAIL -eq 0 ]]

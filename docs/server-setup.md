@@ -114,3 +114,29 @@ sudo ufw status numbered
 Созданы все три снимка. UFW и гостевой FQDN настроены после снимка 03-ssh-hardened. При восстановлении с 01-clean-install проверьте проброс на гостевой порт 22 и повторите разделы 4–6, затем шаги локального имени из раздела 2.
 
 Проверка §6.2 в госте: `bash scripts/audit.sh; echo $?`. Затем временно замените `MaxAuthTries 3` на `MaxAuthTries 10`, проверьте синтаксис `sudo sshd -t` и повторите аудит. Для проверки скрипта достаточно изменения файла, так как он читает `sshd -T`; перезапускать службу с ослабленным лимитом не требуется. Восстановите значение 3 и подтвердите код 0 повторным запуском. На работающей Ubuntu получены коды 0, 1, 0. После проверки восстановлено значение 3.
+
+## 10. Ansible
+
+Проект: ansible/. Управляющий узел — Mac, управляемый — Ubuntu Server 24.04 ARM64 devops-vm, Host-only 192.168.56.3:22.
+
+Перед откатом сохранён снимок 08-before-practice11, затем восстановлен 01-clean-install. После разрешения Codex доступа к локальной сети Host-only SSH работает.
+
+Bootstrap inventory использует student по заранее установленному ключу (вариант без sshpass), sudo-пароль передаётся только локально и не публикуется. Prod использует devops по ключу и NOPASSWD. Ключи находятся вне Git-репозитория в work/guest; относительные пути inventory относятся к текущей учебной рабочей папке. На другом Mac следует подставить собственные пути к ключам и verified known_hosts.
+
+Роли: base — Ubuntu, официальный Docker и requests; ssh — devops, authorized_keys, sudo, hardening, UFW; nginx — reverse proxy и validate/reload handlers; app — pull по SHA, контейнер, /health. Для ARM64 assertion использует aarch64, Docker repository architecture arm64.
+
+Образ: ghcr.io/khartsii/devops-ci-app:bcfc37af287bd3e46fdb58bfa3e7c0d30458cb2a. Контейнер devops-ci-app, 127.0.0.1:5000:5000. Nginx принимает HTTP 80; /health должен вернуть 200 и status=ok.
+
+Запуск из ansible/:
+
+```sh
+export DEVOPS_PUBLIC_KEY_FILE=/absolute/path/to/devops_vm.pub
+ansible-galaxy collection install -r requirements.yml
+ansible-playbook -i inventory/bootstrap.ini site.yml --ask-become-pass
+ansible-playbook site.yml
+ansible-playbook verify.yml
+```
+
+force_handlers=True сохраняет уведомлённые перезапуски при поздней ошибке. Проверка нового SSH host key выполняется по доверенному каналу; StrictHostKeyChecking не отключается.
+
+Для КР №3 облачный GitHub runner не видит Host-only сеть Mac. Нужен защищённый туннель, облачная VM либо защищённый self-hosted runner; запуск недоверенных PR на личном компьютере недопустим.

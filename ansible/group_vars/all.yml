@@ -1,0 +1,6 @@
+---
+app_image: "ghcr.io/khartsii/devops-ci-app"
+app_tag: "bcfc37af287bd3e46fdb58bfa3e7c0d30458cb2a"
+app_container_name: "devops-ci-app"
+app_host_port: 5000
+app_internal_port: 5000
